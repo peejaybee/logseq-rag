@@ -5,3 +5,5 @@ results.txt
 *.pkl
 __pycache__/
 .venv/
+chroma_db/
+record_manager.sql

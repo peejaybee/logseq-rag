@@ -6,7 +6,8 @@ import socket
 import time
 
 import requests
-from langchain_community.vectorstores import SKLearnVectorStore
+from langchain_chroma import Chroma
+from langchain_classic.indexes import SQLRecordManager, index
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_core.prompts import PromptTemplate
@@ -167,35 +168,30 @@ class DirectOllamaEmbeddings(Embeddings):
         return self.embed_documents([text])[0]
 
 
-PERSIST_DB_PATH = Path('e:/Development/logseq-rag/vectorstore.json')
+PERSIST_DB_DIR = Path('e:/Development/logseq-rag/chroma_db')
+RECORD_DB_PATH = Path('e:/Development/logseq-rag/record_manager.sql')
 
 
 from datetime import datetime
 
-def get_or_build_vectorstore(journals_path: Path, documents_lazy_load_fn) -> SKLearnVectorStore:
-    rebuild_needed = True
-    if PERSIST_DB_PATH.exists():
-        rebuild_needed = False
-        db_mtime = PERSIST_DB_PATH.stat().st_mtime
-        for path in journals_path.iterdir():
-            if path.is_file() and path.suffix == '.md':
-                if path.stat().st_mtime > db_mtime:
-                    rebuild_needed = True
-                    print(f"Cache invalidated: {path.name} was modified.")
-                    break
-
+def sync_vectorstore(journals_path: Path) -> Chroma:
     embeddings_model = DirectOllamaEmbeddings(model=EMBEDDING_MODEL, base_url=OLLAMA_BASE_URL)
-
-    if not rebuild_needed:
-        print("Loading vector store from cache...")
-        return SKLearnVectorStore(
-            embedding=embeddings_model,
-            persist_path=str(PERSIST_DB_PATH),
-            serializer='json'
-        )
-
-    print("Building vector store...")
-    documents = documents_lazy_load_fn()
+    
+    print("Loading vector store...")
+    vectorstore = Chroma(
+        persist_directory=str(PERSIST_DB_DIR),
+        embedding_function=embeddings_model
+    )
+    
+    record_manager = SQLRecordManager(
+        namespace="chroma/logseq",
+        db_url=f"sqlite:///{RECORD_DB_PATH}"
+    )
+    record_manager.create_schema()
+    
+    print("Loading journal files...")
+    documents = load_journal_documents(journals_path)
+    
     text_splitter = RecursiveCharacterTextSplitter.from_language(
         Language.MARKDOWN,
         chunk_size=CHUNK_SIZE,
@@ -206,7 +202,6 @@ def get_or_build_vectorstore(journals_path: Path, documents_lazy_load_fn) -> SKL
     # Post-process splits to prepend date context (preventing empty date-only chunks)
     for doc in split_documents:
         date_str = doc.metadata.get('date', 'Unknown Date')
-        # Add human-readable date format if possible
         try:
             dt = datetime.strptime(date_str, "%Y-%m-%d")
             human_date = dt.strftime("%B %d, %Y")
@@ -215,16 +210,16 @@ def get_or_build_vectorstore(journals_path: Path, documents_lazy_load_fn) -> SKL
             date_prefix = date_str
         doc.page_content = f"{date_prefix}\n\n{doc.page_content}"
         
-    print(f'Split documents into {len(split_documents)} chunks')
-    
-    vectorstore = SKLearnVectorStore.from_documents(
-        documents=split_documents,
-        embedding=embeddings_model,
-        persist_path=str(PERSIST_DB_PATH),
-        serializer='json'
+    print(f"Syncing {len(split_documents)} chunks using LangChain Indexing API...")
+    idx_result = index(
+        split_documents,
+        record_manager,
+        vectorstore,
+        cleanup="full",
+        source_id_key="source"
     )
-    vectorstore.persist()
-    print(f"Persisted vector database to {PERSIST_DB_PATH}")
+    
+    print(f"Sync Completed: {idx_result}")
     return vectorstore
 
 
@@ -255,10 +250,11 @@ class RAGApplication:
         target_date = extract_date_from_query(question)
         if target_date:
             print(f"Detected target date in query: {target_date}")
-            documents = []
-            for text, meta in zip(self.vectorstore._texts, self.vectorstore._metadatas):
-                if meta.get('date') == target_date:
-                    documents.append(Document(page_content=text, metadata=meta))
+            res = self.vectorstore.get(where={"date": target_date})
+            documents = [
+                Document(page_content=doc_text, metadata=meta)
+                for doc_text, meta in zip(res.get("documents", []), res.get("metadatas", []))
+            ]
             if documents:
                 print(f"Found {len(documents)} matching chunks for date {target_date}")
             else:
@@ -283,8 +279,7 @@ def main() -> None:
     print('OLLAMA_BASE_URL env var:', os.environ.get('OLLAMA_BASE_URL'))
     check_ollama_connection(OLLAMA_BASE_URL)
 
-    load_fn = lambda: load_journal_documents(journals_path)
-    vectorstore = get_or_build_vectorstore(journals_path, load_fn)
+    vectorstore = sync_vectorstore(journals_path)
     retriever = vectorstore.as_retriever(search_kwargs={'k': DOCUMENTS_TO_RETRIEVE})
     rag_chain = build_prompt_chain()
     rag_application = RAGApplication(retriever, rag_chain, vectorstore)
