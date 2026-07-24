@@ -1,0 +1,7 @@
+.vscode/settings.json
+vectorstore.json
+output,pstats
+results.txt
+*.pkl
+__pycache__/
+.venv/
