@@ -14,11 +14,11 @@ from langchain_core.prompts import PromptTemplate
 from langchain_ollama import ChatOllama
 from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
 
-CHUNK_SIZE = 1000
-OVERLAP_SIZE = 100
+CHUNK_SIZE = 1024
+OVERLAP_SIZE = 102
 DOCUMENTS_TO_RETRIEVE = 15
 EMBEDDING_MODEL = 'nomic-embed-text'
-CHAT_MODEL = 'gemma4:12b'
+CHAT_MODEL = 'qwen2.5:7b-instruct-q4_K_M'
 DEFAULT_QUESTION = 'Who is Erin?'
 DEFAULT_JOURNALS_PATH = Path('C:/Users/pbirm/logseq/journals')
 
