@@ -59,7 +59,7 @@ prompt = PromptTemplate(
     input_variables=['question', 'journal_docs']
 )
 llm = ChatOllama(
-    model="llama3.1"
+    model="qwen2.5:7b-instruct-q4_K_M"
 )
 
 rag_chain = prompt | llm

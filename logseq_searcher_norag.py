@@ -7,7 +7,7 @@ import ollama
 from langchain_community.document_loaders import UnstructuredMarkdownLoader
 from langchain_core.prompts import PromptTemplate
 
-CHAT_MODEL = 'gemma4:12b'
+CHAT_MODEL = 'qwen2.5:7b-instruct-q4_K_M'
 DEFAULT_QUESTION = 'Who is Erin?'
 DEFAULT_JOURNALS_PATH = Path('C:/Users/pbirm/logseq/journals')
 OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
